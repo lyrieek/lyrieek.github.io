@@ -1,0 +1,1927 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>真实额度用量计算器</title>
+  <style>
+    /* ==========================================================================
+       1. 基础变量与深色玻璃拟态主题 (Dark Glassmorphism)
+       ========================================================================== */
+    :root {
+      --bg-base: #070b14;
+      --bg-card: rgba(17, 25, 43, 0.62);
+      --bg-card-hover: rgba(23, 34, 58, 0.72);
+      --bg-input: rgba(9, 14, 26, 0.75);
+      --border-glass: rgba(148, 163, 184, 0.16);
+      --border-focus: rgba(56, 189, 248, 0.55);
+
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --accent-cyan: #38bdf8;
+      --accent-blue: #6366f1;
+      --accent-green: #10b981;
+      --accent-green-glow: rgba(16, 185, 129, 0.4);
+      --accent-red: #f43f5e;
+      --accent-red-glow: rgba(244, 63, 94, 0.4);
+      --accent-amber: #fbbf24;
+      --accent-amber-bg: rgba(251, 191, 36, 0.14);
+
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+      --shadow-glass: 0 18px 45px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      min-height: 100vh;
+      line-height: 1.5;
+      overflow-x: hidden;
+      position: relative;
+      padding: 24px 16px 56px;
+    }
+
+    /* 背景环境光晕 */
+    .bg-orbs {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(110px);
+      opacity: 0.35;
+      animation: floatOrb 18s ease-in-out infinite alternate;
+    }
+    .orb-1 {
+      width: 480px;
+      height: 480px;
+      background: radial-gradient(circle, #2563eb, transparent 70%);
+      top: -120px;
+      left: -100px;
+    }
+    .orb-2 {
+      width: 420px;
+      height: 420px;
+      background: radial-gradient(circle, #10b981, transparent 70%);
+      bottom: -140px;
+      right: -80px;
+      animation-delay: -6s;
+    }
+    .orb-3 {
+      width: 340px;
+      height: 340px;
+      background: radial-gradient(circle, #f43f5e, transparent 70%);
+      top: 38%;
+      left: 55%;
+      opacity: 0.18;
+      animation-delay: -11s;
+    }
+    @keyframes floatOrb {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(35px, 25px) scale(1.08); }
+    }
+
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* 玻璃卡片通用样式 */
+    .glass-card {
+      background: var(--bg-card);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-glass);
+      padding: 22px 24px;
+      transition: border-color 0.25s ease, transform 0.25s ease;
+    }
+
+    /* ==========================================================================
+       2. 顶部栏：标题与实时时间轴
+       ========================================================================== */
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .title-group h1 {
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #ffffff 0%, #bae6fd 55%, #38bdf8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .title-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: var(--accent-cyan);
+      -webkit-text-fill-color: var(--accent-cyan);
+      letter-spacing: 0.03em;
+    }
+
+    .subtitle {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    .time-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .time-pill {
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-sm);
+      padding: 8px 13px;
+      display: flex;
+      flex-direction: column;
+      min-width: 145px;
+    }
+
+    .time-pill-label {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .time-pill-value {
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    .time-pill-value.live-dot::before {
+      content: "";
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+      margin-right: 6px;
+      vertical-align: middle;
+      animation: pulseDot 1.6s infinite;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+
+    /* ==========================================================================
+       3. 输入控制区
+       ========================================================================== */
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .field-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .field-label .req {
+      color: var(--accent-red);
+      margin-left: 3px;
+    }
+
+    .field-hint {
+      font-size: 0.74rem;
+      font-weight: 400;
+      color: var(--text-muted);
+    }
+
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-control {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 1rem;
+      font-weight: 600;
+      padding: 11px 14px;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .input-control:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+    }
+
+    .input-suffix {
+      position: absolute;
+      right: 14px;
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      pointer-events: none;
+      font-family: var(--font-mono);
+    }
+
+    .input-error {
+      font-size: 0.76rem;
+      color: #fda4af;
+      min-height: 18px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* 可选项折叠/展开面板 */
+    .options-divider {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px dashed rgba(148, 163, 184, 0.16);
+    }
+
+    .options-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .toggle-btn {
+      background: rgba(30, 41, 59, 0.65);
+      border: 1px solid var(--border-glass);
+      color: var(--text-secondary);
+      font-size: 0.8rem;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+
+    .toggle-btn:hover {
+      color: var(--text-primary);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .toggle-arrow {
+      display: inline-block;
+      transition: transform 0.25s ease;
+      font-size: 0.7rem;
+    }
+    .toggle-btn.open .toggle-arrow {
+      transform: rotate(180deg);
+    }
+
+    /* 开关组件 */
+    .switch-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .switch-input {
+      display: none;
+    }
+
+    .switch-track {
+      width: 44px;
+      height: 24px;
+      background: rgba(51, 65, 85, 0.9);
+      border-radius: 999px;
+      position: relative;
+      transition: background 0.25s ease;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .switch-thumb {
+      width: 18px;
+      height: 18px;
+      background: #e2e8f0;
+      border-radius: 50%;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.25s ease;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
+    }
+
+    .switch-input:checked + .switch-track {
+      background: linear-gradient(135deg, #0284c7, #10b981);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+
+    .switch-input:checked + .switch-track .switch-thumb {
+      transform: translateX(20px);
+      background: #ffffff;
+    }
+
+    .options-body {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+      overflow: hidden;
+      transition: max-height 0.35s ease, opacity 0.3s ease, margin-top 0.3s ease;
+      max-height: 260px;
+      opacity: 1;
+    }
+
+    .options-body.collapsed {
+      max-height: 0;
+      opacity: 0;
+      margin-top: 0;
+      pointer-events: none;
+    }
+
+    .options-body.disabled-inputs .input-control {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    /* ==========================================================================
+       4. 核心指标卡片 (KPI Cards)
+       ========================================================================== */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .kpi-card {
+      background: rgba(15, 23, 42, 0.58);
+      border: 1px solid var(--border-glass);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 6px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .kpi-card::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.3), transparent);
+    }
+
+    .kpi-card.status-good::after {
+      background: linear-gradient(90deg, transparent, var(--accent-green), transparent);
+    }
+
+    .kpi-card.status-warn::after {
+      background: linear-gradient(90deg, transparent, var(--accent-red), transparent);
+    }
+
+    .kpi-title {
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .kpi-value {
+      font-family: var(--font-mono);
+      font-size: 1.65rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .kpi-value.text-green { color: #34d399; }
+    .kpi-value.text-red { color: #fb7185; }
+    .kpi-value.text-cyan { color: #38bdf8; }
+
+    .kpi-sub {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    /* 结论横幅 */
+    .verdict-banner {
+      margin-top: 16px;
+      padding: 14px 18px;
+      border-radius: var(--radius-md);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border: 1px solid var(--border-glass);
+      background: rgba(15, 23, 42, 0.65);
+      transition: all 0.3s ease;
+    }
+
+    .verdict-banner.good {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.7));
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    .verdict-banner.warn {
+      background: linear-gradient(135deg, rgba(244, 63, 94, 0.16), rgba(15, 23, 42, 0.7));
+      border-color: rgba(244, 63, 94, 0.38);
+    }
+
+    .verdict-banner.neutral {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(15, 23, 42, 0.7));
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+
+    .verdict-main {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.94rem;
+      font-weight: 600;
+    }
+
+    .verdict-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 0.95rem;
+      flex-shrink: 0;
+    }
+    .verdict-banner.good .verdict-icon { background: rgba(16, 185, 129, 0.22); color: #34d399; }
+    .verdict-banner.warn .verdict-icon { background: rgba(244, 63, 94, 0.22); color: #fb7185; }
+    .verdict-banner.neutral .verdict-icon { background: rgba(56, 189, 248, 0.22); color: #38bdf8; }
+
+    .verdict-detail {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    /* ==========================================================================
+       5. 剩余量进度条 (100% -> 0% 视角 + 理论游标)
+       ========================================================================== */
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .section-title {
+      font-size: 1.02rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-desc {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .progress-wrapper {
+      padding: 26px 4px 10px;
+      position: relative;
+    }
+
+    .progress-track {
+      position: relative;
+      height: 28px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.6);
+      overflow: visible;
+    }
+
+    /* 剩余量填充条：从左侧 0% 延伸到当前剩余% */
+    .progress-fill {
+      position: relative;
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #059669 0%, #10b981 55%, #34d399 100%);
+      box-shadow: 0 0 18px var(--accent-green-glow);
+      transition: width 0.75s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s ease, box-shadow 0.35s ease;
+      overflow: hidden;
+    }
+
+    .progress-fill.is-warn {
+      background: linear-gradient(90deg, #be123c 0%, #f43f5e 55%, #fb7185 100%);
+      box-shadow: 0 0 18px var(--accent-red-glow);
+    }
+
+    /* 流光动效 (Shimmer) */
+    .progress-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        110deg,
+        transparent 20%,
+        rgba(255, 255, 255, 0.32) 48%,
+        transparent 75%
+      );
+      transform: translateX(-100%);
+      animation: shimmer 2.6s infinite;
+    }
+
+    @keyframes shimmer {
+      100% { transform: translateX(100%); }
+    }
+
+    /* 差值高亮区间 */
+    .progress-diff-zone {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      border-radius: 999px;
+      pointer-events: none;
+      transition: left 0.75s cubic-bezier(0.22, 1, 0.36, 1), width 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 2;
+    }
+
+    .progress-diff-zone.good {
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(255, 255, 255, 0.24),
+        rgba(255, 255, 255, 0.24) 6px,
+        rgba(16, 185, 129, 0.12) 6px,
+        rgba(16, 185, 129, 0.12) 12px
+      );
+    }
+
+    .progress-diff-zone.warn {
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(244, 63, 94, 0.35),
+        rgba(244, 63, 94, 0.35) 6px,
+        rgba(244, 63, 94, 0.1) 6px,
+        rgba(244, 63, 94, 0.1) 12px
+      );
+      border: 1px dashed rgba(251, 113, 133, 0.6);
+    }
+
+    /* 理论时间游标线 */
+    .theoretical-cursor {
+      position: absolute;
+      top: -8px;
+      bottom: -8px;
+      width: 3px;
+      background: #ffffff;
+      border-radius: 3px;
+      box-shadow: 0 0 12px #38bdf8, 0 0 22px rgba(56, 189, 248, 0.8);
+      transform: translateX(-50%);
+      transition: left 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 5;
+    }
+
+    .cursor-tag {
+      position: absolute;
+      top: -28px;
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      font-size: 0.72rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      color: #e0f2fe;
+      background: rgba(14, 165, 233, 0.28);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      padding: 2px 8px;
+      border-radius: 999px;
+      backdrop-filter: blur(8px);
+    }
+
+    .progress-scale {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .progress-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-top: 10px;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .legend-swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 3px;
+    }
+    .swatch-green { background: linear-gradient(135deg, #10b981, #34d399); }
+    .swatch-red { background: linear-gradient(135deg, #e11d48, #fb7185); }
+    .swatch-cursor { width: 3px; height: 13px; background: #fff; box-shadow: 0 0 6px #38bdf8; }
+    .swatch-weekend { background: var(--accent-amber); }
+
+    /* ==========================================================================
+       6. 自然日直方图 (7~8 根柱子 + 堆叠 + 霓虹渐变 + 周末变色)
+       ========================================================================== */
+    .chart-container {
+      position: relative;
+      margin-top: 10px;
+      padding: 28px 12px 10px;
+      background: rgba(9, 14, 26, 0.45);
+      border: 1px solid rgba(148, 163, 184, 0.1);
+      border-radius: var(--radius-md);
+    }
+
+    /* 背景参考网格线 */
+    .chart-grid {
+      position: absolute;
+      inset: 28px 12px 72px 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    .grid-line {
+      width: 100%;
+      border-top: 1px dashed rgba(148, 163, 184, 0.12);
+      position: relative;
+    }
+
+    .grid-line-label {
+      position: absolute;
+      right: 0;
+      top: -16px;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+
+    .bars-area {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      gap: 12px;
+      align-items: end;
+      height: 250px;
+      padding-bottom: 72px; /* 为 X 轴标签留空间 */
+    }
+
+    .bar-col {
+      position: relative;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .bar-value-top {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+      opacity: 0.92;
+      transition: transform 0.2s ease, color 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .bar-col:hover .bar-value-top {
+      transform: translateY(-3px);
+      color: #ffffff;
+    }
+
+    /* 柱体容器 */
+    .bar-stack {
+      width: min(46px, 78%);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      border-radius: 9px 9px 4px 4px;
+      overflow: hidden;
+      transition: height 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s ease, box-shadow 0.22s ease;
+      position: relative;
+      min-height: 3px;
+    }
+
+    .bar-col:hover .bar-stack {
+      transform: scaleX(1.06);
+      filter: brightness(1.12);
+    }
+
+    /* 今天柱子专属高亮边框 */
+    .bar-col.is-today .bar-stack {
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.85), 0 0 22px rgba(56, 189, 248, 0.35);
+    }
+
+    .bar-seg {
+      width: 100%;
+      transition: height 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* 未来：霓虹绿 */
+    .bar-seg.future {
+      background: linear-gradient(180deg, #34d399 0%, #10b981 60%, #059669 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    /* 过去：霓虹红 */
+    .bar-seg.past {
+      background: linear-gradient(180deg, #fb7185 0%, #f43f5e 60%, #be123c 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    }
+
+    /* 堆叠分界微光 */
+    .bar-seg.future + .bar-seg.past {
+      border-top: 1px solid rgba(255, 255, 255, 0.45);
+    }
+
+    /* 空活跃日占位条 */
+    .bar-seg.empty {
+      height: 3px;
+      background: rgba(148, 163, 184, 0.28);
+    }
+
+    /* X 轴标签区 */
+    .bar-xlabel {
+      position: absolute;
+      bottom: -66px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      text-align: center;
+    }
+
+    .xlabel-day {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      padding: 1px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    /* 周末标签变色：醒目暖琥珀/金色 */
+    .bar-col.is-weekend .xlabel-day {
+      color: var(--accent-amber);
+      background: var(--accent-amber-bg);
+      border: 1px solid rgba(251, 191, 36, 0.38);
+    }
+
+    .bar-col.is-today .xlabel-day {
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.6);
+    }
+
+    .xlabel-date {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+    }
+
+    .xlabel-sub {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .bar-col.is-today .xlabel-sub {
+      color: var(--accent-cyan);
+      font-weight: 600;
+    }
+
+    /* ==========================================================================
+       7. 悬浮玻璃拟态 Tooltip
+       ========================================================================== */
+    .tooltip {
+      position: fixed;
+      z-index: 999;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(6px) scale(0.97);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      background: rgba(11, 18, 33, 0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      min-width: 225px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
+      font-size: 0.78rem;
+    }
+
+    .tooltip.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .tt-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      padding-bottom: 7px;
+      margin-bottom: 8px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .tt-badge-weekend {
+      font-size: 0.68rem;
+      color: var(--accent-amber);
+      background: var(--accent-amber-bg);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .tt-badge-today {
+      font-size: 0.68rem;
+      color: var(--accent-cyan);
+      background: rgba(56, 189, 248, 0.16);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .tt-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      margin-top: 4px;
+      color: var(--text-secondary);
+    }
+
+    .tt-val {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .tt-val.red { color: #fb7185; }
+    .tt-val.green { color: #34d399; }
+
+    /* ==========================================================================
+       8. 响应式适配 (移动端与平板)
+       ========================================================================== */
+    @media (max-width: 820px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .controls-grid,
+      .options-body {
+        grid-template-columns: 1fr;
+      }
+      .bars-area {
+        gap: 6px;
+      }
+      .xlabel-sub {
+        font-size: 0.6rem;
+      }
+    }
+
+    @media (max-width: 480px) {
+      body { padding: 14px 10px 42px; }
+      .glass-card { padding: 16px; }
+      .kpi-value { font-size: 1.35rem; }
+      .time-pill { min-width: calc(50% - 6px); flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 背景流动光晕 -->
+  <div class="bg-orbs">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <div class="container">
+    <!-- 顶部栏 -->
+    <header class="glass-card header">
+      <div class="title-group">
+        <h1>
+          真实额度用量计算器
+          <span class="title-badge">168h 活跃加权</span>
+        </h1>
+        <p class="subtitle">结合你的作息活跃时段与重置倒计时，还原真实消耗节奏与未来日均可用额度</p>
+      </div>
+      <div class="time-pills">
+        <div class="time-pill">
+          <span class="time-pill-label">当前系统时间</span>
+          <span class="time-pill-value live-dot" id="clockNow">--:--:--</span>
+        </div>
+        <div class="time-pill">
+          <span class="time-pill-label">本周期起点</span>
+          <span class="time-pill-value" id="cycleStartText">--</span>
+        </div>
+        <div class="time-pill">
+          <span class="time-pill-label">预计重置时间</span>
+          <span class="time-pill-value" id="cycleResetText">--</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 输入与作息配置区 -->
+    <section class="glass-card">
+      <div class="controls-grid">
+        <!-- 必填项 1 -->
+        <div class="field-group">
+          <label class="field-label" for="remainingInput">
+            <span>周剩余额度百分比<span class="req">*</span></span>
+            <span class="field-hint">80% 代表剩余 80%、已用 20%</span>
+          </label>
+          <div class="input-wrap">
+            <input
+              type="number"
+              id="remainingInput"
+              class="input-control"
+              min="0"
+              max="100"
+              step="0.1"
+              placeholder="例如 80"
+            />
+            <span class="input-suffix">%</span>
+          </div>
+          <div class="input-error" id="remainingError"></div>
+        </div>
+
+        <!-- 必填项 2 -->
+        <div class="field-group">
+          <label class="field-label" for="resetTimeInput">
+            <span>重置剩余时间<span class="req">*</span></span>
+            <span class="field-hint" id="liveCountdownHint">支持 5d21h / 5d 21h 30m / 18h</span>
+          </label>
+          <div class="input-wrap">
+            <input
+              type="text"
+              id="resetTimeInput"
+              class="input-control"
+              placeholder="例如 5d21h"
+              autocomplete="off"
+            />
+            <span class="input-suffix" id="liveCountdownBadge">倒计时</span>
+          </div>
+          <div class="input-error" id="resetTimeError"></div>
+        </div>
+      </div>
+
+      <!-- 可选项区域 -->
+      <div class="options-divider">
+        <div class="options-header">
+          <label class="switch-label">
+            <input type="checkbox" id="enableWeightingSwitch" class="switch-input" />
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+            <span>启用按作息活跃时段加权</span>
+          </label>
+          <button type="button" id="toggleOptionsBtn" class="toggle-btn open">
+            <span>作息时段设置</span>
+            <span class="toggle-arrow">▼</span>
+          </button>
+        </div>
+
+        <div class="options-body" id="optionsBody">
+          <div class="field-group">
+            <label class="field-label" for="weekdayScheduleInput">
+              <span>工作日（周一至周五）活跃时段</span>
+              <span class="field-hint">逗号分隔，支持跨午夜如 20:00-01:00</span>
+            </label>
+            <input
+              type="text"
+              id="weekdayScheduleInput"
+              class="input-control"
+              placeholder="09:30-18:00, 20:00-23:00"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="weekendScheduleInput">
+              <span>周末（周六至周日）活跃时段</span>
+              <span class="field-hint">周末柱子标签将以琥珀金色高亮</span>
+            </label>
+            <input
+              type="text"
+              id="weekendScheduleInput"
+              class="input-control"
+              placeholder="12:00-18:00"
+              autocomplete="off"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 核心指标卡 + 结论横幅 -->
+    <section class="glass-card">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-title">实际剩余额度</span>
+          <span class="kpi-value text-cyan" id="kpiActualRem">--%</span>
+          <span class="kpi-sub" id="kpiActualUsedSub">已消耗 --%</span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-title">按作息理论剩余</span>
+          <span class="kpi-value" id="kpiTheoRem">--%</span>
+          <span class="kpi-sub" id="kpiActiveHoursSub">剩余 --h / 总计 --h</span>
+        </div>
+
+        <div class="kpi-card" id="kpiDiffCard">
+          <span class="kpi-title">宽裕 / 超支差值</span>
+          <span class="kpi-value" id="kpiDiff">--%</span>
+          <span class="kpi-sub" id="kpiDiffSub">实际剩余 − 理论剩余</span>
+        </div>
+
+        <div class="kpi-card">
+          <span class="kpi-title">活跃小时消耗速率</span>
+          <span class="kpi-value" id="kpiRate">--%</span>
+          <span class="kpi-sub" id="kpiRateSub">未来可用速率 --%/h</span>
+        </div>
+      </div>
+
+      <!-- 结论与耗尽预测 -->
+      <div class="verdict-banner neutral" id="verdictBanner">
+        <div class="verdict-main">
+          <span class="verdict-icon" id="verdictIcon">✦</span>
+          <span id="verdictTitle">正在计算你的真实额度节奏...</span>
+        </div>
+        <div class="verdict-detail" id="verdictDetail">--</div>
+      </div>
+    </section>
+
+    <!-- 剩余量进度条 (100% -> 0%) -->
+    <section class="glass-card">
+      <div class="section-header">
+        <div class="section-title">剩余额度进度条（100% → 0% 视角）</div>
+        <div class="section-desc">填充条随消耗向左缩短，发光竖线代表当前时间点的理论剩余位置</div>
+      </div>
+
+      <div class="progress-wrapper">
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+          <div class="progress-diff-zone" id="progressDiffZone"></div>
+          <div class="theoretical-cursor" id="theoreticalCursor" style="left: 50%;">
+            <div class="cursor-tag" id="cursorTag">理论剩余 --%</div>
+          </div>
+        </div>
+        <div class="progress-scale">
+          <span>0% (耗尽)</span>
+          <span>25%</span>
+          <span>50%</span>
+          <span>75%</span>
+          <span>100% (满额)</span>
+        </div>
+      </div>
+
+      <div class="progress-legend">
+        <span class="legend-item"><span class="legend-swatch swatch-green"></span>实际剩余（宽裕）</span>
+        <span class="legend-item"><span class="legend-swatch swatch-red"></span>实际剩余（超支）</span>
+        <span class="legend-item"><span class="legend-swatch swatch-cursor"></span>按作息加权的理论剩余游标</span>
+      </div>
+    </section>
+
+    <!-- 自然日直方图 (7~8 根柱子) -->
+    <section class="glass-card">
+      <div class="section-header">
+        <div class="section-title">周期每日用量分布（按自然日拆分）</div>
+        <div class="section-desc">红色为过去按活跃小时加权的日均消耗，绿色为未来日均可用，今天为红绿堆叠</div>
+      </div>
+
+      <div class="chart-container">
+        <div class="chart-grid" id="chartGrid"></div>
+        <div class="bars-area" id="barsArea"></div>
+      </div>
+
+      <div class="progress-legend" style="margin-top: 16px;">
+        <span class="legend-item"><span class="legend-swatch swatch-red"></span>过去已用均摊</span>
+        <span class="legend-item"><span class="legend-swatch swatch-green"></span>未来可用均摊</span>
+        <span class="legend-item"><span class="legend-swatch swatch-weekend"></span>周末标签高亮</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- 悬浮 Tooltip -->
+  <div class="tooltip" id="barTooltip"></div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 默认配置区 (DEFAULT_CONFIG)
+     * 以后如需修改默认作息、默认剩余额度或默认倒计时，直接修改此处即可。
+     * 注意：本工具严禁使用 localStorage / sessionStorage，刷新即恢复此处默认值。
+     * ============================================================================
+     */
+    const DEFAULT_CONFIG = {
+      // 【必填项 1】默认周剩余额度百分比（0 ~ 100，80 代表剩余 80%、已用 20%）
+      defaultRemainingPercent: 80,
+
+      // 【必填项 2】默认重置剩余时间字符串（支持如 "5d21h"、"5d 21h 30m"、"18h"、"45m"）
+      defaultResetTimeStr: "5d21h",
+
+      // 【可选项开关】是否默认启用“按作息活跃时段加权”
+      // true = 按下方工作日/周末活跃小时数加权计算；false = 按全天 24 小时均匀计算
+      enableActiveWeighting: true,
+
+      // 【可选项】工作日（周一至周五）习惯用量活跃时段
+      // 多个时段用英文逗号分隔，支持跨午夜时段（例如 "20:00-01:00"）
+      weekdayActiveSchedule: "09:30-18:00, 20:00-23:00",
+
+      // 【可选项】周末（周六至周日）习惯用量活跃时段
+      // 多个时段用英文逗号分隔，支持跨午夜时段
+      weekendActiveSchedule: "12:00-18:00",
+
+      // 周期总时长（小时），固定为 7 天 = 168 小时
+      cycleTotalHours: 168
+    };
+
+    // ============================================================================
+    // 全局状态（仅存内存，不持久化）
+    // ============================================================================
+    const state = {
+      remainingPercent: DEFAULT_CONFIG.defaultRemainingPercent,
+      targetResetTimestamp: null, // 由用户输入解析后锁定的目标重置时间戳 (ms)
+      enableWeighting: DEFAULT_CONFIG.enableActiveWeighting,
+      weekdayScheduleStr: DEFAULT_CONFIG.weekdayActiveSchedule,
+      weekendScheduleStr: DEFAULT_CONFIG.weekendActiveSchedule,
+      lastRenderedValues: {
+        actualRem: 0,
+        theoRem: 0,
+        diff: 0,
+        rate: 0
+      },
+      lastChartDays: []
+    };
+
+    const WEEKDAY_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+    // DOM 引用
+    const els = {
+      clockNow: document.getElementById("clockNow"),
+      cycleStartText: document.getElementById("cycleStartText"),
+      cycleResetText: document.getElementById("cycleResetText"),
+      remainingInput: document.getElementById("remainingInput"),
+      remainingError: document.getElementById("remainingError"),
+      resetTimeInput: document.getElementById("resetTimeInput"),
+      resetTimeError: document.getElementById("resetTimeError"),
+      liveCountdownBadge: document.getElementById("liveCountdownBadge"),
+      enableWeightingSwitch: document.getElementById("enableWeightingSwitch"),
+      toggleOptionsBtn: document.getElementById("toggleOptionsBtn"),
+      optionsBody: document.getElementById("optionsBody"),
+      weekdayScheduleInput: document.getElementById("weekdayScheduleInput"),
+      weekendScheduleInput: document.getElementById("weekendScheduleInput"),
+
+      kpiActualRem: document.getElementById("kpiActualRem"),
+      kpiActualUsedSub: document.getElementById("kpiActualUsedSub"),
+      kpiTheoRem: document.getElementById("kpiTheoRem"),
+      kpiActiveHoursSub: document.getElementById("kpiActiveHoursSub"),
+      kpiDiffCard: document.getElementById("kpiDiffCard"),
+      kpiDiff: document.getElementById("kpiDiff"),
+      kpiDiffSub: document.getElementById("kpiDiffSub"),
+      kpiRate: document.getElementById("kpiRate"),
+      kpiRateSub: document.getElementById("kpiRateSub"),
+
+      verdictBanner: document.getElementById("verdictBanner"),
+      verdictIcon: document.getElementById("verdictIcon"),
+      verdictTitle: document.getElementById("verdictTitle"),
+      verdictDetail: document.getElementById("verdictDetail"),
+
+      progressFill: document.getElementById("progressFill"),
+      progressDiffZone: document.getElementById("progressDiffZone"),
+      theoreticalCursor: document.getElementById("theoreticalCursor"),
+      cursorTag: document.getElementById("cursorTag"),
+
+      chartGrid: document.getElementById("chartGrid"),
+      barsArea: document.getElementById("barsArea"),
+      barTooltip: document.getElementById("barTooltip")
+    };
+
+    // ============================================================================
+    // 时间与字符串解析工具
+    // ============================================================================
+
+    /**
+     * 容错解析重置剩余时间字符串
+     * 支持: "5d21h", "5d 21h 30m", "18h", "45m", "2d10m", "3天5小时" 等
+     * 返回毫秒数，解析失败返回 null
+     */
+    function parseDurationToMs(raw) {
+      if (!raw || typeof raw !== "string") return null;
+      const str = raw.trim().toLowerCase();
+      if (!str) return null;
+
+      // 匹配 d/天, h/小时/时, m/分钟/分, s/秒
+      const regex = /(\d+(?:\.\d+)?)\s*(d|天|h|小时|时|m|分钟|分|s|秒)/g;
+      let match;
+      let totalMs = 0;
+      let matchedAny = false;
+      let consumed = str;
+
+      while ((match = regex.exec(str)) !== null) {
+        matchedAny = true;
+        const val = parseFloat(match[1]);
+        const unit = match[2];
+        if (unit === "d" || unit === "天") totalMs += val * 86400000;
+        else if (unit === "h" || unit === "小时" || unit === "时") totalMs += val * 3600000;
+        else if (unit === "m" || unit === "分钟" || unit === "分") totalMs += val * 60000;
+        else if (unit === "s" || unit === "秒") totalMs += val * 1000;
+        consumed = consumed.replace(match[0], "");
+      }
+
+      // 确保没有残留无法识别的乱码字符
+      if (!matchedAny || consumed.replace(/[\s,，]/g, "").length > 0) {
+        return null;
+      }
+      return totalMs;
+    }
+
+    /**
+     * 解析作息时间段字符串，例如 "09:30-18:00, 20:00-01:00"
+     * 返回结构: { sameDay: [[startMin, endMin], ...], spilloverNextDay: [[0, endMin], ...] }
+     */
+    function parseSchedule(str) {
+      const sameDay = [];
+      const spilloverNextDay = [];
+      if (!str || typeof str !== "string") return { sameDay, spilloverNextDay };
+
+      const parts = str.split(/[,，;；]+/);
+      for (const part of parts) {
+        const m = part.trim().match(/^(\d{1,2}):(\d{2})\s*[-~至到]\s*(\d{1,2}):(\d{2})$/);
+        if (!m) continue;
+        const sh = parseInt(m[1], 10);
+        const sm = parseInt(m[2], 10);
+        const eh = parseInt(m[3], 10);
+        const em = parseInt(m[4], 10);
+        if (sh > 24 || eh > 24 || sm > 59 || em > 59) continue;
+
+        const startMin = sh * 60 + sm;
+        const endMin = eh * 60 + em;
+
+        if (endMin > startMin) {
+          // 正常当日时段
+          sameDay.push([startMin, endMin]);
+        } else if (endMin < startMin) {
+          // 跨午夜时段：当日 [startMin, 1440) + 次日 [0, endMin)
+          sameDay.push([startMin, 1440]);
+          if (endMin > 0) {
+            spilloverNextDay.push([0, endMin]);
+          }
+        }
+      }
+      return { sameDay, spilloverNextDay };
+    }
+
+    /**
+     * 判断某个具体分钟时间戳是否处于活跃时段（支持跨午夜自动归属前一天作息类型）
+     */
+    function isMinuteActive(dateObj, weekdaySched, weekendSched) {
+      const dow = dateObj.getDay(); // 0=周日, 6=周六
+      const minOfDay = dateObj.getHours() * 60 + dateObj.getMinutes();
+
+      const isWeekendToday = dow === 0 || dow === 6;
+      const todaySched = isWeekendToday ? weekendSched : weekdaySched;
+
+      // 1. 检查当天时段
+      for (const [s, e] of todaySched.sameDay) {
+        if (minOfDay >= s && minOfDay < e) return true;
+      }
+
+      // 2. 检查前一天的跨午夜溢出时段
+      const prevDow = (dow + 6) % 7;
+      const isWeekendPrev = prevDow === 0 || prevDow === 6;
+      const prevSched = isWeekendPrev ? weekendSched : weekdaySched;
+      for (const [s, e] of prevSched.spilloverNextDay) {
+        if (minOfDay >= s && minOfDay < e) return true;
+      }
+
+      return false;
+    }
+
+    function pad2(n) {
+      return String(n).padStart(2, "0");
+    }
+
+    function formatDateTimeShort(d) {
+      return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${WEEKDAY_NAMES[d.getDay()]} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    }
+
+    function formatClock(d) {
+      return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    }
+
+    function formatCountdownCompact(ms) {
+      if (ms <= 0) return "已重置";
+      const totalSec = Math.floor(ms / 1000);
+      const d = Math.floor(totalSec / 86400);
+      const h = Math.floor((totalSec % 86400) / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      if (d > 0) return `${d}d ${pad2(h)}h ${pad2(m)}m`;
+      return `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+    }
+
+    function getDayKey(d) {
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    }
+
+    // ============================================================================
+    // 核心算法：168小时周期 + 自然日拆分 + 活跃小时加权 + 耗尽推演
+    // ============================================================================
+    function computeQuotaModel(nowMs) {
+      const cycleMs = DEFAULT_CONFIG.cycleTotalHours * 3600000;
+      const resetMs = state.targetResetTimestamp;
+      const startMs = resetMs - cycleMs;
+
+      const weekdaySched = parseSchedule(state.weekdayScheduleStr);
+      const weekendSched = parseSchedule(state.weekendScheduleStr);
+      const useWeight = state.enableWeighting;
+
+      // 按分钟切片遍历整个 168 小时周期（共 10,080 分钟，耗时 < 2ms）
+      const startMinTs = Math.floor(startMs / 60000) * 60000;
+      const endMinTs = Math.floor(resetMs / 60000) * 60000;
+      const nowMinTs = Math.floor(nowMs / 60000) * 60000;
+      const todayKey = getDayKey(new Date(nowMs));
+
+      const dayMap = new Map();
+      let pastActiveMins = 0;
+      let futureActiveMins = 0;
+
+      // 记录未来每一活跃分钟的时间戳，供超支时精确推演耗尽时间
+      const futureActiveTimestamps = [];
+
+      for (let ts = startMinTs; ts < endMinTs; ts += 60000) {
+        const d = new Date(ts);
+        const key = getDayKey(d);
+        if (!dayMap.has(key)) {
+          const dow = d.getDay();
+          dayMap.set(key, {
+            key,
+            dateObj: new Date(d.getFullYear(), d.getMonth(), d.getDate()),
+            dow,
+            isWeekend: dow === 0 || dow === 6,
+            isToday: key === todayKey,
+            firstMinTs: ts,
+            lastMinTs: ts + 60000,
+            pastActiveMins: 0,
+            futureActiveMins: 0
+          });
+        }
+        const dayEntry = dayMap.get(key);
+        dayEntry.lastMinTs = ts + 60000;
+
+        const active = useWeight ? isMinuteActive(d, weekdaySched, weekendSched) : true;
+        if (active) {
+          if (ts < nowMinTs) {
+            pastActiveMins++;
+            dayEntry.pastActiveMins++;
+          } else {
+            futureActiveMins++;
+            dayEntry.futureActiveMins++;
+            futureActiveTimestamps.push(ts);
+          }
+        }
+      }
+
+      const pastActiveHours = pastActiveMins / 60;
+      const futureActiveHours = futureActiveMins / 60;
+      const totalActiveHours = pastActiveHours + futureActiveHours;
+
+      const remainingPercent = state.remainingPercent;
+      const usedPercent = Math.max(0, 100 - remainingPercent);
+
+      // 安全处理除零边界
+      const noPastActiveYet = pastActiveHours === 0;
+      const noFutureActiveLeft = futureActiveHours === 0;
+
+      const pastRate = noPastActiveYet ? 0 : usedPercent / pastActiveHours;
+      const futureRate = noFutureActiveLeft ? 0 : remainingPercent / futureActiveHours;
+
+      const theoreticalRemaining = totalActiveHours > 0
+        ? (futureActiveHours / totalActiveHours) * 100
+        : 0;
+
+      const diff = remainingPercent - theoreticalRemaining;
+
+      // 组装每日柱子数据
+      const days = Array.from(dayMap.values());
+      days.forEach((day, idx) => {
+        day.pastHours = day.pastActiveMins / 60;
+        day.futureHours = day.futureActiveMins / 60;
+        day.totalHours = day.pastHours + day.futureHours;
+
+        day.pastPct = day.pastHours * pastRate;
+        day.futurePct = day.futureHours * futureRate;
+        day.totalPct = day.pastPct + day.futurePct;
+
+        // 标注首尾非整天的时间范围
+        const fDate = new Date(day.firstMinTs);
+        const lDate = new Date(day.lastMinTs);
+        if (idx === 0 && (fDate.getHours() !== 0 || fDate.getMinutes() !== 0)) {
+          day.rangeLabel = `${pad2(fDate.getHours())}:${pad2(fDate.getMinutes())}起`;
+          day.fullRangeText = `${pad2(fDate.getHours())}:${pad2(fDate.getMinutes())} ~ 24:00`;
+        } else if (idx === days.length - 1 && (lDate.getHours() !== 0 || lDate.getMinutes() !== 0)) {
+          day.rangeLabel = `${pad2(lDate.getHours())}:${pad2(lDate.getMinutes())}止`;
+          day.fullRangeText = `00:00 ~ ${pad2(lDate.getHours())}:${pad2(lDate.getMinutes())}`;
+        } else {
+          day.rangeLabel = day.isToday ? "今天" : "全天";
+          day.fullRangeText = "00:00 ~ 24:00";
+        }
+      });
+
+      // 推演耗尽时间或预计结余
+      let projectedLeftover = null;
+      let depletionDate = null;
+
+      if (!noPastActiveYet && pastRate > 0) {
+        if (diff >= 0) {
+          projectedLeftover = Math.max(0, remainingPercent - pastRate * futureActiveHours);
+        } else {
+          // 沿未来活跃分钟逐分钟推演耗尽点
+          const pctPerActiveMin = pastRate / 60;
+          const minsUntilEmpty = Math.floor(remainingPercent / pctPerActiveMin);
+          if (minsUntilEmpty < futureActiveTimestamps.length) {
+            depletionDate = new Date(futureActiveTimestamps[minsUntilEmpty]);
+          } else {
+            depletionDate = new Date(resetMs);
+          }
+        }
+      } else if (usedPercent === 0) {
+        projectedLeftover = 100;
+      }
+
+      return {
+        startDate: new Date(startMs),
+        resetDate: new Date(resetMs),
+        remainingPercent,
+        usedPercent,
+        pastActiveHours,
+        futureActiveHours,
+        totalActiveHours,
+        pastRate,
+        futureRate,
+        theoreticalRemaining,
+        diff,
+        noPastActiveYet,
+        noFutureActiveLeft,
+        projectedLeftover,
+        depletionDate,
+        days
+      };
+    }
+
+    // ============================================================================
+    // 数字跳动动画 (Count-up)
+    // ============================================================================
+    function animateNumber(el, from, to, formatter, duration = 480) {
+      if (isNaN(from) || isNaN(to) || Math.abs(to - from) < 0.01) {
+        el.textContent = formatter(to);
+        return;
+      }
+      const start = performance.now();
+      function frame(now) {
+        const progress = Math.min(1, (now - start) / duration);
+        // easeOutCubic
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const current = from + (to - from) * eased;
+        el.textContent = formatter(current);
+        if (progress < 1) {
+          requestAnimationFrame(frame);
+        } else {
+          el.textContent = formatter(to);
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+
+    // ============================================================================
+    // 渲染仪表盘
+    // ============================================================================
+    function renderDashboard(animate = true) {
+      if (!state.targetResetTimestamp) return;
+      const nowMs = Date.now();
+      const model = computeQuotaModel(nowMs);
+      state.lastChartDays = model.days;
+
+      // 1. 顶部周期起止时间
+      els.cycleStartText.textContent = formatDateTimeShort(model.startDate);
+      els.cycleResetText.textContent = formatDateTimeShort(model.resetDate);
+
+      // 2. KPI 卡片
+      const dur = animate ? 480 : 0;
+      animateNumber(els.kpiActualRem, state.lastRenderedValues.actualRem, model.remainingPercent, v => `${v.toFixed(1)}%`, dur);
+      els.kpiActualUsedSub.textContent = `已消耗 ${model.usedPercent.toFixed(1)}%`;
+
+      animateNumber(els.kpiTheoRem, state.lastRenderedValues.theoRem, model.theoreticalRemaining, v => `${v.toFixed(1)}%`, dur);
+      els.kpiActiveHoursSub.textContent = `剩余 ${model.futureActiveHours.toFixed(1)}h / 总计 ${model.totalActiveHours.toFixed(1)}h`;
+
+      const isGood = model.diff >= -0.05;
+      els.kpiDiffCard.classList.remove("status-good", "status-warn");
+      els.kpiDiffCard.classList.add(isGood ? "status-good" : "status-warn");
+      els.kpiDiff.classList.remove("text-green", "text-red");
+      els.kpiDiff.classList.add(isGood ? "text-green" : "text-red");
+      animateNumber(
+        els.kpiDiff,
+        state.lastRenderedValues.diff,
+        model.diff,
+        v => `${v >= 0 ? "+" : ""}${v.toFixed(1)}%`,
+        dur
+      );
+      els.kpiDiffSub.textContent = isGood ? "领先时间进度，节奏宽裕" : "消耗快于时间进度，注意控量";
+
+      if (model.noPastActiveYet) {
+        els.kpiRate.textContent = "--";
+        els.kpiRateSub.textContent = "尚未进入活跃时段";
+      } else {
+        animateNumber(els.kpiRate, state.lastRenderedValues.rate, model.pastRate, v => `${v.toFixed(2)}%/h`, dur);
+        els.kpiRateSub.textContent = model.noFutureActiveLeft
+          ? "本周期活跃时段已结束"
+          : `未来可用速率 ${model.futureRate.toFixed(2)}%/h`;
+      }
+
+      state.lastRenderedValues = {
+        actualRem: model.remainingPercent,
+        theoRem: model.theoreticalRemaining,
+        diff: model.diff,
+        rate: model.pastRate
+      };
+
+      // 3. 结论与耗尽预测横幅
+      els.verdictBanner.classList.remove("good", "warn", "neutral");
+      if (model.noPastActiveYet) {
+        els.verdictBanner.classList.add("neutral");
+        els.verdictIcon.textContent = "⏳";
+        els.verdictTitle.textContent = "尚未进入活跃时段，暂无法推算真实消耗速率";
+        els.verdictDetail.textContent = `当前剩余 ${model.remainingPercent.toFixed(1)}%，未来共有 ${model.futureActiveHours.toFixed(1)} 活跃小时`;
+      } else if (model.diff >= 0) {
+        els.verdictBanner.classList.add("good");
+        els.verdictIcon.textContent = "✓";
+        els.verdictTitle.textContent = `当前宽裕 +${model.diff.toFixed(1)}%`;
+        els.verdictDetail.textContent = model.projectedLeftover !== null
+          ? `按当前速率到重置时预计结余 ${model.projectedLeftover.toFixed(1)}%`
+          : `未来每活跃小时可用 ${model.futureRate.toFixed(2)}%`;
+      } else {
+        els.verdictBanner.classList.add("warn");
+        els.verdictIcon.textContent = "!";
+        els.verdictTitle.textContent = `超支预警 ${model.diff.toFixed(1)}%`;
+        if (model.depletionDate) {
+          const d = model.depletionDate;
+          els.verdictDetail.textContent = `按当前速率将在 ${WEEKDAY_NAMES[d.getDay()]} ${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())} 提前耗尽`;
+        } else {
+          els.verdictDetail.textContent = "请适当降低后续活跃时段的使用强度";
+        }
+      }
+
+      // 4. 剩余量进度条 (100% -> 0%)
+      const actualClamped = Math.max(0, Math.min(100, model.remainingPercent));
+      const theoClamped = Math.max(0, Math.min(100, model.theoreticalRemaining));
+
+      els.progressFill.style.width = `${actualClamped}%`;
+      els.progressFill.classList.toggle("is-warn", !isGood);
+
+      els.theoreticalCursor.style.left = `${theoClamped}%`;
+      els.cursorTag.textContent = `理论剩余 ${theoClamped.toFixed(1)}%`;
+
+      // 差值区间高亮
+      const leftPos = Math.min(actualClamped, theoClamped);
+      const widthSpan = Math.abs(actualClamped - theoClamped);
+      els.progressDiffZone.style.left = `${leftPos}%`;
+      els.progressDiffZone.style.width = `${widthSpan}%`;
+      els.progressDiffZone.className = `progress-diff-zone ${isGood ? "good" : "warn"}`;
+
+      // 5. 自然日直方图
+      renderChart(model.days);
+    }
+
+    function renderChart(days) {
+      const maxVal = Math.max(...days.map(d => d.totalPct), 5);
+      // 向上取整到美观的刻度上限
+      const yMax = Math.ceil(maxVal / 5) * 5;
+
+      // 渲染 4 条水平参考网格线
+      els.chartGrid.innerHTML = "";
+      for (let i = 3; i >= 0; i--) {
+        const val = (yMax * i) / 3;
+        const line = document.createElement("div");
+        line.className = "grid-line";
+        line.innerHTML = `<span class="grid-line-label">${val.toFixed(0)}%</span>`;
+        els.chartGrid.appendChild(line);
+      }
+
+      // 渲染 7~8 根柱子
+      els.barsArea.innerHTML = "";
+      days.forEach((day, idx) => {
+        const col = document.createElement("div");
+        col.className = "bar-col";
+        if (day.isWeekend) col.classList.add("is-weekend");
+        if (day.isToday) col.classList.add("is-today");
+
+        const totalHeightPct = Math.min(100, (day.totalPct / yMax) * 100);
+        const pastRatio = day.totalPct > 0 ? (day.pastPct / day.totalPct) * 100 : 0;
+        const futureRatio = day.totalPct > 0 ? (day.futurePct / day.totalPct) * 100 : 0;
+
+        // 顶部数值
+        const topLabel = document.createElement("div");
+        topLabel.className = "bar-value-top";
+        topLabel.textContent = day.totalPct > 0.05 ? `${day.totalPct.toFixed(1)}%` : "0%";
+
+        // 堆叠柱体
+        const stack = document.createElement("div");
+        stack.className = "bar-stack";
+        stack.style.height = "0%"; // 初始为 0 触发平滑生长动画
+
+        if (day.totalPct <= 0.01) {
+          const emptySeg = document.createElement("div");
+          emptySeg.className = "bar-seg empty";
+          stack.appendChild(emptySeg);
+        } else {
+          // 上半截绿色（未来）
+          if (futureRatio > 0.1) {
+            const fSeg = document.createElement("div");
+            fSeg.className = "bar-seg future";
+            fSeg.style.height = `${futureRatio}%`;
+            stack.appendChild(fSeg);
+          }
+          // 下半截红色（过去）
+          if (pastRatio > 0.1) {
+            const pSeg = document.createElement("div");
+            pSeg.className = "bar-seg past";
+            pSeg.style.height = `${pastRatio}%`;
+            stack.appendChild(pSeg);
+          }
+        }
+
+        // X 轴标签
+        const xLabel = document.createElement("div");
+        xLabel.className = "bar-xlabel";
+        xLabel.innerHTML = `
+          <span class="xlabel-day">${WEEKDAY_NAMES[day.dow]}</span>
+          <span class="xlabel-date">${pad2(day.dateObj.getMonth() + 1)}/${pad2(day.dateObj.getDate())}</span>
+          <span class="xlabel-sub">${day.rangeLabel}</span>
+        `;
+
+        col.appendChild(topLabel);
+        col.appendChild(stack);
+        col.appendChild(xLabel);
+
+        // 绑定悬浮 Tooltip 事件
+        col.addEventListener("mouseenter", e => showTooltip(e, day));
+        col.addEventListener("mousemove", e => moveTooltip(e));
+        col.addEventListener("mouseleave", hideTooltip);
+
+        els.barsArea.appendChild(col);
+
+        // 下一帧触发生长动画
+        requestAnimationFrame(() => {
+          stack.style.height = `${Math.max(totalHeightPct, 1.5)}%`;
+        });
+      });
+    }
+
+    // ============================================================================
+    // 悬浮 Tooltip 控制
+    // ============================================================================
+    function showTooltip(event, day) {
+      const dateStr = `${day.dateObj.getFullYear()}-${pad2(day.dateObj.getMonth() + 1)}-${pad2(day.dateObj.getDate())} ${WEEKDAY_NAMES[day.dow]}`;
+      let badgeHtml = "";
+      if (day.isToday) badgeHtml += `<span class="tt-badge-today">今天</span>`;
+      else if (day.isWeekend) badgeHtml += `<span class="tt-badge-weekend">周末</span>`;
+
+      els.barTooltip.innerHTML = `
+        <div class="tt-header">
+          <span>${dateStr}</span>
+          ${badgeHtml}
+        </div>
+        <div class="tt-row">
+          <span>有效时间段</span>
+          <span class="tt-val">${day.fullRangeText}</span>
+        </div>
+        <div class="tt-row">
+          <span>活跃小时 (已过 / 剩余)</span>
+          <span class="tt-val">${day.pastHours.toFixed(1)}h / ${day.futureHours.toFixed(1)}h</span>
+        </div>
+        <div class="tt-row">
+          <span>当日总活跃小时</span>
+          <span class="tt-val">${day.totalHours.toFixed(1)}h</span>
+        </div>
+        <div class="tt-row">
+          <span>过去已用均摊 (红)</span>
+          <span class="tt-val red">${day.pastPct.toFixed(2)}%</span>
+        </div>
+        <div class="tt-row">
+          <span>未来可用均摊 (绿)</span>
+          <span class="tt-val green">${day.futurePct.toFixed(2)}%</span>
+        </div>
+        <div class="tt-row" style="border-top: 1px dashed rgba(148,163,184,0.2); padding-top: 5px; margin-top: 6px;">
+          <span>当日合计占比</span>
+          <span class="tt-val">${day.totalPct.toFixed(2)}%</span>
+        </div>
+      `;
+      els.barTooltip.classList.add("visible");
+      moveTooltip(event);
+    }
+
+    function moveTooltip(event) {
+      const tt = els.barTooltip;
+      const pad = 14;
+      const rect = tt.getBoundingClientRect();
+      let left = event.clientX + pad;
+      let top = event.clientY - rect.height - pad;
+
+      if (left + rect.width > window.innerWidth - 10) {
+        left = event.clientX - rect.width - pad;
+      }
+      if (top < 10) {
+        top = event.clientY + pad;
+      }
+      tt.style.left = `${left}px`;
+      tt.style.top = `${top}px`;
+    }
+
+    function hideTooltip() {
+      els.barTooltip.classList.remove("visible");
+    }
+
+    // ============================================================================
+    // 输入校验与事件绑定
+    // ============================================================================
+    function handleRemainingInput() {
+      const val = parseFloat(els.remainingInput.value);
+      if (isNaN(val) || val < 0 || val > 100) {
+        els.remainingError.textContent = "请输入 0 到 100 之间的有效百分比数字";
+        return;
+      }
+      els.remainingError.textContent = "";
+      state.remainingPercent = val;
+      renderDashboard(true);
+    }
+
+    function handleResetTimeInput() {
+      const raw = els.resetTimeInput.value;
+      const ms = parseDurationToMs(raw);
+      const maxCycleMs = DEFAULT_CONFIG.cycleTotalHours * 3600000;
+
+      if (ms === null || ms <= 0) {
+        els.resetTimeError.textContent = "格式无法识别，请尝试如 5d21h、5d 21h 30m 或 18h";
+        return;
+      }
+      if (ms > maxCycleMs) {
+        els.resetTimeError.textContent = "重置剩余时间不能超过 7 天（168 小时）";
+        return;
+      }
+
+      els.resetTimeError.textContent = "";
+      state.targetResetTimestamp = Date.now() + ms;
+      renderDashboard(true);
+    }
+
+    function bindEvents() {
+      els.remainingInput.addEventListener("input", handleRemainingInput);
+      els.resetTimeInput.addEventListener("input", handleResetTimeInput);
+
+      els.enableWeightingSwitch.addEventListener("change", () => {
+        state.enableWeighting = els.enableWeightingSwitch.checked;
+        els.optionsBody.classList.toggle("disabled-inputs", !state.enableWeighting);
+        renderDashboard(true);
+      });
+
+      els.toggleOptionsBtn.addEventListener("click", () => {
+        const isOpen = els.toggleOptionsBtn.classList.toggle("open");
+        els.optionsBody.classList.toggle("collapsed", !isOpen);
+      });
+
+      els.weekdayScheduleInput.addEventListener("input", () => {
+        state.weekdayScheduleStr = els.weekdayScheduleInput.value;
+        renderDashboard(true);
+      });
+
+      els.weekendScheduleInput.addEventListener("input", () => {
+        state.weekendScheduleStr = els.weekendScheduleInput.value;
+        renderDashboard(true);
+      });
+    }
+
+    // ============================================================================
+    // 初始化与实时倒计时循环
+    // ============================================================================
+    function init() {
+      // 填充默认配置
+      els.remainingInput.value = DEFAULT_CONFIG.defaultRemainingPercent;
+      els.resetTimeInput.value = DEFAULT_CONFIG.defaultResetTimeStr;
+      els.enableWeightingSwitch.checked = DEFAULT_CONFIG.enableActiveWeighting;
+      els.weekdayScheduleInput.value = DEFAULT_CONFIG.weekdayActiveSchedule;
+      els.weekendScheduleInput.value = DEFAULT_CONFIG.weekendActiveSchedule;
+      els.optionsBody.classList.toggle("disabled-inputs", !DEFAULT_CONFIG.enableActiveWeighting);
+
+      const initialMs = parseDurationToMs(DEFAULT_CONFIG.defaultResetTimeStr) || (5 * 86400000 + 21 * 3600000);
+      state.targetResetTimestamp = Date.now() + initialMs;
+
+      bindEvents();
+      renderDashboard(true);
+
+      // 每秒刷新系统时钟与静默倒计时；每 30 秒静默重算一次图表进度
+      let tickCount = 0;
+      function tick() {
+        const now = new Date();
+        els.clockNow.textContent = formatClock(now);
+        if (state.targetResetTimestamp) {
+          const leftMs = state.targetResetTimestamp - now.getTime();
+          els.liveCountdownBadge.textContent = formatCountdownCompact(leftMs);
+        }
+        tickCount++;
+        if (tickCount % 30 === 0) {
+          renderDashboard(false);
+        }
+      }
+      tick();
+      setInterval(tick, 1000);
+    }
+
+    init();
+  </script>
+</body>
+</html>
